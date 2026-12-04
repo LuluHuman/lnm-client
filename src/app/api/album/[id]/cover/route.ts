@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
                 params: {
                     "f": "json",
                     "v": "0.0.1",
-                    "c": "LNMusicClient",
+                    "c": "LNMClientWeb",
 
                     "u": session.username,
                     "t": session.subsonicToken,

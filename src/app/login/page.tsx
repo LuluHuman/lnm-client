@@ -31,7 +31,6 @@ function InputField({ label, id, type }: { label: string, id: string, type: "tex
         required={true}
         aria-required={true}
         aria-disabled={false}
-        aria-aria={false}
         name={id}
         type={type}
         autoComplete="none"
