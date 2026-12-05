@@ -38,5 +38,4 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
         );
     }
 
-    return
 }

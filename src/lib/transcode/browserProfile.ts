@@ -1,13 +1,11 @@
+// Ctrl C+V ed from https://github.com/navidrome/navidrome/blob/master/ui/src/transcode/decisionService.js
+
 // Each entry: { codec name for the server, container, mime: [MIME probe strings] }
 export const CODEC_PROBES = [
     { codec: 'mp3', container: 'mp3', mime: ['audio/mpeg; codecs="mp3"'] },
     { codec: 'opus', container: 'ogg', mime: ['audio/ogg; codecs="opus"'] },
     { codec: 'vorbis', container: 'ogg', mime: ['audio/ogg; codecs="vorbis"'] },
-    {
-        codec: 'flac',
-        container: 'flac',
-        mime: ['audio/flac', 'audio/flac; codecs="flac"'],
-    },
+    { codec: 'flac', container: 'flac', mime: ['audio/flac', 'audio/flac; codecs="flac"'], },
     { codec: 'wav', container: 'wav', mime: ['audio/wav; codecs="1"'] },
     { codec: 'alac', container: 'mp4', mime: ['audio/mp4; codecs="alac"'] },
     { codec: 'aac', container: 'mp4', mime: ['audio/mp4; codecs="mp4a.40.2"'] },
@@ -22,6 +20,23 @@ const TRANSCODE_CODECS = ['flac', 'opus', 'mp3']
 // Ogg containers (reports canPlayType support but fails on non-seekable
 // transcoded streams), and FLAC transcoding also fails in practice.
 const SAFARI_TRANSCODE_CODECS = ['mp3']
+
+
+export interface BrowserProfile {
+    name: string;
+    platform: string;
+    directPlayProfiles: {
+        containers: string[];
+        audioCodecs: string[];
+        protocols: string[];
+    }[];
+    transcodingProfiles: {
+        container: string;
+        audioCodec: string;
+        protocol: string;
+    }[];
+    codecProfiles: unknown[];
+}
 
 function canPlay(audio: HTMLAudioElement, mimeList: string[]) {
     return mimeList.some((m) => {
@@ -41,7 +56,8 @@ function isSafari() {
     )
 }
 
-export function detectBrowserProfile() {
+
+export function detectBrowserProfile(): BrowserProfile {
     const audio = new Audio()
 
     const directPlayProfiles = probeSupported(audio, CODEC_PROBES).map(
