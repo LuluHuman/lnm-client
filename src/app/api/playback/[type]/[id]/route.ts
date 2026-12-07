@@ -1,10 +1,8 @@
-import { SessionPayload } from "@/lib/types";
+import { checkSession } from "@/lib/sessionHandler";
+import { streamSubsonicRequest } from "@/lib/subsonic";
 import axios from "axios";
 import { NextRequest } from "next/server";
-import { inflateSync } from "zlib";
 
-
-const ND_HOST = process.env.ND_HOST
 export async function POST(req: NextRequest, { params: paramsReq }: {
     params: Promise<{
         type: string, id: string
@@ -13,12 +11,9 @@ export async function POST(req: NextRequest, { params: paramsReq }: {
     const params = await paramsReq
     if (!params || !params.id || !params.type) return new Response("id and type is required.", { status: 400 });
 
-    const cookie = req.cookies.get("session")?.value;
-    if (!cookie) return new Response("Not logged in.", { status: 401 });
-
-    let session: SessionPayload;
-    try { session = JSON.parse(inflateSync(Buffer.from(cookie, "base64url")).toString("utf8")); }
-    catch { return new Response("Invalid session.", { status: 401 }) }
+    const checkedSession = await checkSession(req)
+    if (!checkedSession.isLoggedIn || !checkedSession.session) return new Response("Not logged in.", { status: 401 });
+    const session = checkedSession.session
 
 
     var body
@@ -32,35 +27,18 @@ export async function POST(req: NextRequest, { params: paramsReq }: {
     }
 
     try {
-        const res = await axios.get(
-            `${ND_HOST}/rest/reportPlayback`,
-            {
-                timeout: 5000,
-                headers: {
-                    "Content-Type": req.headers.get("content-type") ?? "application/json",
-                },
-                params: {
-                    "f": "json",
-                    "v": "0.0.1",
-                    "c": "LNMClientWeb",
+        return streamSubsonicRequest({
+            session,
+            params: {
+                "mediaId": params.id,
+                "mediaType": params.type,
 
-                    "u": session.username,
-                    "t": session.subsonicToken,
-                    "s": session.subsonicSalt,
-
-                    "mediaId": params.id,
-                    "mediaType": params.type,
-
-                    "positionMs": body.positionMs,
-                    "state": body.state,
-                    "ignoreScrobble": true
-                }
-            }
-        )
-
-
-
-        return Response.json(res.data)
+                "positionMs": body.positionMs,
+                "state": body.state
+            },
+            req,
+            func: "reportPlayback"
+        })
     } catch (error) {
         const status = axios.isAxiosError(error) ? error.response?.status : undefined;
         return new Response(

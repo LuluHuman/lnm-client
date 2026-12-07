@@ -3,11 +3,9 @@ import { BrowserProfile, detectBrowserProfile } from "../transcode/browserProfil
 import Transcode from "../transcode/transcode";
 import { SongMetadata } from "../types";
 
-// ! Reminder: A player is supposed to PLAY music (play, pluse, next, stop)
-// ! not a jack of all trades
-// ! Sepertate if you can
 export default class Player {
     browserProfile: BrowserProfile
+    playbackInveral: NodeJS.Timeout | null
     track: {
         audio: HTMLAudioElement
         metadata?: SongMetadata
@@ -19,11 +17,22 @@ export default class Player {
             audio: new Audio()
         }
 
-
-        this.track.audio.onplay = () => this.setPlayback({ state: "resume" })
-        this.track.audio.onpause = () => this.setPlayback({ state: "pause" })
+        navigator.mediaSession.setActionHandler("play", () => this.play())
+        navigator.mediaSession.setActionHandler("pause", () => this.pause())
+        navigator.mediaSession.setActionHandler("stop", () => this.stop())
+        this.track.audio.onended = () => this.stop()
+        this.playbackInveral = null
     }
 
+
+    // # Navidrome Dependent
+    stopPlaybackInveralIfExists() {
+        if (this.playbackInveral) clearInterval(this.playbackInveral)
+    }
+    async startPlaybackInveral() {
+        this.stopPlaybackInveralIfExists()
+        this.playbackInveral = setInterval(() => this.reportPlaybackState({ state: "playing" }), 60000);
+    }
     updateMediaSession() {
         if (!("mediaSession" in navigator) || !this.track.metadata) return
 
@@ -38,72 +47,48 @@ export default class Player {
                 { src: `${cover}?size=512`, sizes: "512x512" },
             ],
         })
-        navigator.mediaSession.setActionHandler("play", () => this.track.audio.play())
-        navigator.mediaSession.setActionHandler("pause", () => this.track.audio.pause())
-        navigator.mediaSession.setActionHandler("stop", () => {
-            this.track.audio.pause()
-            this.track.audio.currentTime = 0
-        })
     }
-
-
-    async setPlaybackState({ mediaId, state, positionMs }: {
-        mediaId: string,
-        state: "starting" | "playing" | "paused" | "stopped",
-        positionMs: number
-    }) {
+    async reportPlaybackState({ state }: { state: "starting" | "playing" | "paused" | "stopped", }) {
+        const positionMs = Math.round(this.track.audio.currentTime * 1000) || 0
+        const mediaId = this.track.metadata?.id
+        if (!mediaId) throw new Error(`Cannot send ${state} playback, id is empty`)
         const res = await axios.post(`/api/playback/song/${mediaId}`, { positionMs, state })
         return res.data
     }
 
-    async setPlayback({ state }: {
-        state: "pause" | "resume" | "stop" | "next" | "prev"
-    }) {
-        switch (state) {
-            case "pause":
-                navigator.mediaSession.playbackState = "paused"
-                if (this.track.metadata?.id)
-                    await this.setPlaybackState({
-                        mediaId: this.track.metadata?.id,
-                        positionMs: Math.round(this.track.audio.currentTime * 1000),
-                        state: "paused"
-                    })
-                break;
 
-            case "resume":
-                navigator.mediaSession.playbackState = "playing"
-                if (this.track.metadata?.id)
-                    await this.setPlaybackState({
-                        mediaId: this.track.metadata?.id,
-                        positionMs: this.track.audio.currentTime * 1000,
-                        state: "playing"
-                    })
-                break;
-
-            default:
-                break;
-        }
+    // # Playback
+    async stop(options?: { noReporting?: boolean }) {
+        this.track.audio.pause()
+        this.stopPlaybackInveralIfExists()
+        navigator.mediaSession.playbackState = "none"
+        if (!options?.noReporting) await this.reportPlaybackState({ state: "stopped" })
+        this.track.audio.currentTime = 0
     }
 
-    async play(track: SongMetadata) {
-        await this.setPlaybackState({
-            mediaId: track.id,
-            positionMs: 0,
-            state: "starting"
-        })
+    async pause() {
+        this.track.audio.pause()
+        this.stopPlaybackInveralIfExists()
+        navigator.mediaSession.playbackState = "paused"
+        await this.reportPlaybackState({ state: "paused" })
+    }
 
-        const transcodeDecision = await Transcode.getDecision(this, track.id)
-        const transcodeParams = transcodeDecision.transcodeParams
+    async play(track?: SongMetadata) {
+        if (track) {
+            this.stop({ noReporting: true })
+            this.track.metadata = track
 
-        const srcAud = `/api/song/${track.id}/transcode-stream?transcodeParams=${transcodeParams}`
-        this.track.audio.src = srcAud
-        this.track.metadata = track
-        this.updateMediaSession()
-        await this.track.audio.play()
-        await this.setPlaybackState({
-            mediaId: track.id,
-            positionMs: 0,
-            state: "playing"
-        })
+            await this.reportPlaybackState({ state: "starting" })
+            const transcodeDecision = await Transcode.getDecision(this, track.id)
+            const transcodeParams = transcodeDecision.transcodeParams
+
+            const srcAud = `/api/song/${track.id}/transcode-stream?transcodeParams=${transcodeParams}`
+            this.track.audio.src = srcAud
+            await this.updateMediaSession()
+        }
+        this.track.audio.play()
+        navigator.mediaSession.playbackState = "playing"
+        await this.reportPlaybackState({ state: "playing" })
+        await this.startPlaybackInveral()
     }
 }

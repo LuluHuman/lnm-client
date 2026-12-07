@@ -1,19 +1,15 @@
-import { SessionPayload } from "@/lib/types";
+import { checkSession, respondWithUpdatedSession } from "@/lib/sessionHandler";
 import axios from "axios";
-import { NextRequest } from "next/server";
-import { inflateSync } from "node:zlib";
+import { NextRequest, NextResponse } from "next/server";
 
 const ND_HOST = process.env.ND_HOST
 export async function GET(req: NextRequest, { params: paramsReq }: { params: Promise<{ id: string }> }) {
     const params = await paramsReq
     if (!params || !params.id) return new Response("id is required.", { status: 400 });
 
-    const cookie = req.cookies.get("session")?.value;
-    if (!cookie) return new Response("Not logged in.", { status: 401 });
-
-    let session: SessionPayload;
-    try { session = JSON.parse(inflateSync(Buffer.from(cookie, "base64url")).toString("utf8")); }
-    catch { return new Response("Invalid session.", { status: 401 }) }
+    const checkedSession = await checkSession(req)
+    if (!checkedSession.isLoggedIn || !checkedSession.session) return new Response("Not logged in.", { status: 401 });
+    const session = checkedSession.session
 
     const token = session.token
     try {
@@ -27,7 +23,10 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
             }
         )
 
-        return Response.json(req.data)
+        if (checkedSession.newToken)
+            return respondWithUpdatedSession(NextResponse.json(req.data), session)
+        else
+            return NextResponse.json(req.data)
     } catch (error) {
         const status = axios.isAxiosError(error) ? error.response?.status : undefined;
         return new Response(
