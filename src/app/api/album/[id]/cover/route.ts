@@ -7,13 +7,14 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
     if (!params || !params.id) return new Response("id is required.", { status: 400 });
 
     const size = req.nextUrl.searchParams.get("size");
+    const imageHash = req.nextUrl.searchParams.get("imageHash");
     if (size !== null && !/^\d{1,4}$/.test(size)) return new Response("size must be a positive integer.", { status: 400 });
 
     return withSession(req, async (session) => {
         const streamedResponse = await streamSubsonicRequest({
             session,
             params: {
-                "id": params.id,
+                "id": imageHash ? `al-${params.id}_${imageHash}` : params.id,
                 ...(size ? { size } : {})
             },
             req,

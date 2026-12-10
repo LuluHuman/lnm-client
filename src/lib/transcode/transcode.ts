@@ -1,13 +1,14 @@
 import axios from "axios"
 import Player from "../player/player"
 import { TranscodeDecision, TranscodeDecisionResponse } from "./transcode.types"
+import { BrowserProfile } from "./browserProfile"
 
 const Transcode = {
-    getDecision: async (player: Player, trackId: string) => {
+    getDecision: async (browserProfile: BrowserProfile, trackId: string) => {
         const path = `/api/song/${trackId}/transcode-decision`
         const reqTD = await axios.post(
             path,
-            player.browserProfile,
+            browserProfile,
             { headers: { 'Content-Type': 'application/json' } }
         )
 
