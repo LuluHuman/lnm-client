@@ -1,8 +1,8 @@
-import { NextRequest } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { SessionPayload } from "./sessionHandler.types"
 
 const ND_HOST = process.env.ND_HOST
-const PASSTHROUGH_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"]
+const PASSTHROUGH_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag", "cache-control"]
 
 export async function streamSubsonicRequest({ session, params, req, func, body }: {
     session: SessionPayload,
@@ -45,7 +45,7 @@ export async function streamSubsonicRequest({ session, params, req, func, body }
             console.log(await res.text(), res.status);
 
             req.signal.removeEventListener("abort", onClientAbort)
-            return new Response(
+            return new NextResponse(
                 res.status === 401
                     ? "Invalid username or password."
                     : "Service unavailable.",
@@ -59,10 +59,10 @@ export async function streamSubsonicRequest({ session, params, req, func, body }
             if (value) headers.set(name, value)
         }
         // Pipe the upstream body straight through without buffering.
-        return new Response(res.body, { status: res.status, headers })
+        return new NextResponse(res.body, { status: res.status, headers })
     } catch (err) {
         clearTimeout(headerTimeout)
         req.signal.removeEventListener("abort", onClientAbort)
-        return new Response("Service unavailable.", { status: 500 });
+        return new NextResponse("Service unavailable.", { status: 500 });
     }
 }

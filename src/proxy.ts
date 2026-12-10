@@ -1,6 +1,6 @@
 // src/proxy.ts
-import { NextResponse, type NextRequest } from "next/server";
-import { checkSession, respondWithUpdatedSession, toSessionToken } from "./lib/sessionHandler";
+import { NextRequest, NextResponse } from "next/server";
+import { checkSession, respondWithUpdatedSession } from "./lib/sessionHandler";
 
 function toLogin(request: NextRequest) {
     const fromURL = new URL(request.url)
@@ -12,15 +12,27 @@ function toLogin(request: NextRequest) {
 
 export async function proxy(request: NextRequest) {
     const checkedSession = await checkSession(request)
-    if (checkedSession.isLoggedIn === false) return toLogin(request);
-    if (checkedSession.isLoggedIn === null) return new Response("An error occured while connecting to navidrome server")
+    var response: NextResponse | undefined = undefined
 
-    const response = NextResponse.next();
-    if (checkedSession.newToken && checkedSession.session) return respondWithUpdatedSession(response, checkedSession.session)
+    if (request.nextUrl.pathname === "/login") {
+        if (checkedSession.isLoggedIn === true) response = NextResponse.redirect(new URL("/", request.url));
+        else {
+            // Not logged in (or Navidrome unreachable): let the login page render instead of looping back to itself.
+            const loginResponse = NextResponse.next();
+            if (checkedSession.isLoggedIn === false && request.cookies.has("session")) loginResponse.cookies.delete("session");
+            return loginResponse;
+        }
+    }
+
+    if (checkedSession.isLoggedIn === false) return toLogin(request);
+    if (checkedSession.isLoggedIn === null) return new Response("An error occured while connecting to navidrome server", { status: 503 })
+
+    if (!response) response = NextResponse.next();
+    if (checkedSession.newToken && checkedSession.session) return respondWithUpdatedSession(request, response, checkedSession.session)
     return response;
 }
 
 export const config = {
-    // Skips API routes, the login page, Next assets and any path containing a dot
-    matcher: ["/((?!api|login|_next/static|_next/image|.*\\..*).*)"],
+    // Skips API routes, Next assets and any path containing a dot
+    matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
 };

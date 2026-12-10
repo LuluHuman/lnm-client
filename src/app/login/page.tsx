@@ -1,19 +1,34 @@
+import { Suspense } from "react";
 
-export default function Home() {
+type LoginSearchParams = Promise<{ [key: string]: string | string[] | undefined }>
+
+export default function Home({ searchParams }: { searchParams: LoginSearchParams }) {
   return <div className="w-screen h-screen flex justify-center items-center">
     <form
       action={"/api/login"}
       method="post"
       className="rounded-2xl border border-solid border-neutral-700 max-w-140 w-full p-8 flex items-center flex-col gap-4 bg-neutral-900"
       style={{ boxShadow: "0 0 100px 5px #0085ff" }}>
-      <img src={`${process.env.ND_HOST}/app/assets/android-icon-192x192-D_ka5daf.png`} alt="" className="w-24" />
+      <img src={`/navidrome-logo.png`} alt="" className="w-24" />
       <h1 className="text-3xl font-bold text-[#accbfa]">Login</h1>
       <InputField label="Username" id="username" type="text" />
       <InputField label="Password" id="password" type="password" />
+      {/* searchParams is request data; with cacheComponents it must be read inside <Suspense> so the rest of the page can prerender. */}
+      <Suspense fallback={null}>
+        <LoginParams searchParams={searchParams} />
+      </Suspense>
       <input type="submit" value="Login" className="flex items-center justify-center gap-1 font-medium outline-offset-2 transition-colors focus-visible:outline-2 cursor-pointer rounded-full w-full px-8 py-2.5 text-lg outline-primary bg-[#accbfa] text-black not-disabled:hover:bg-primary/80 mt-6" />
     </form >
   </div>
 }
+async function LoginParams({ searchParams }: { searchParams: LoginSearchParams }) {
+  const { from, error } = await searchParams;
+  return <>
+    {typeof from === "string" && <input type="hidden" name="from" value={from} />}
+    {typeof error === "string" && <p role="alert" className="w-full text-sm text-red-400">{error}</p>}
+  </>
+}
+
 function InputField({ label, id, type }: { label: string, id: string, type: "text" | "password" }) {
   return <div className="w-full">
     <div>

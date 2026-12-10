@@ -10,6 +10,7 @@ export default class Player {
         audio: HTMLAudioElement
         metadata?: SongMetadata
     }
+    acionsInit: boolean
 
     constructor() {
         this.browserProfile = detectBrowserProfile()
@@ -17,9 +18,14 @@ export default class Player {
             audio: new Audio()
         }
 
-        navigator.mediaSession.setActionHandler("play", () => this.play())
-        navigator.mediaSession.setActionHandler("pause", () => this.pause())
-        navigator.mediaSession.setActionHandler("stop", () => this.stop())
+        if (navigator.mediaSession) {
+            navigator.mediaSession.setActionHandler("play", () => this.play())
+            navigator.mediaSession.setActionHandler("pause", () => this.pause())
+            navigator.mediaSession.setActionHandler("stop", () => this.stop())
+            this.acionsInit = true
+        } else {
+            this.acionsInit = false
+        }
         this.track.audio.onended = () => this.stop()
         this.playbackInveral = null
     }
@@ -37,16 +43,25 @@ export default class Player {
         if (!("mediaSession" in navigator) || !this.track.metadata) return
 
         const cover = `/api/album/${this.track.metadata.albumId}/cover`
-        navigator.mediaSession.metadata = new MediaMetadata({
-            title: this.track.metadata.title,
-            artist: this.track.metadata.artist,
-            album: this.track.metadata.album,
-            artwork: [
-                { src: `${cover}?size=96`, sizes: "96x96" },
-                { src: `${cover}?size=256`, sizes: "256x256" },
-                { src: `${cover}?size=512`, sizes: "512x512" },
-            ],
-        })
+
+        if (navigator.mediaSession) {
+            if (!this.acionsInit) {
+                navigator.mediaSession.setActionHandler("play", () => this.play())
+                navigator.mediaSession.setActionHandler("pause", () => this.pause())
+                navigator.mediaSession.setActionHandler("stop", () => this.stop())
+                this.acionsInit = true
+            }
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title: this.track.metadata.title,
+                artist: this.track.metadata.artist,
+                album: this.track.metadata.album,
+                artwork: [
+                    { src: `${cover}?size=96`, sizes: "96x96" },
+                    { src: `${cover}?size=256`, sizes: "256x256" },
+                    { src: `${cover}?size=512`, sizes: "512x512" },
+                ],
+            })
+        } else console.warn("mediaSession could not be set bcs it does not exist")
     }
     async reportPlaybackState({ state }: { state: "starting" | "playing" | "paused" | "stopped", }) {
         const positionMs = Math.round(this.track.audio.currentTime * 1000) || 0
@@ -57,19 +72,30 @@ export default class Player {
     }
 
 
+    setPlaybackState(state: MediaSessionPlaybackState) {
+        if (navigator.mediaSession) navigator.mediaSession.playbackState = state
+    }
+
+
     // # Playback
+    // Bumped by every play/pause/stop. An in-flight play() compares against it
+    // after each await and bails if a newer action has happened since.
+    playToken = 0
+
     async stop(options?: { noReporting?: boolean }) {
+        this.playToken++
         this.track.audio.pause()
         this.stopPlaybackInveralIfExists()
-        navigator.mediaSession.playbackState = "none"
+        this.setPlaybackState("none")
         if (!options?.noReporting) await this.reportPlaybackState({ state: "stopped" })
         this.track.audio.currentTime = 0
     }
 
     async pause() {
+        this.playToken++
         this.track.audio.pause()
         this.stopPlaybackInveralIfExists()
-        navigator.mediaSession.playbackState = "paused"
+        this.setPlaybackState("paused")
         await this.reportPlaybackState({ state: "paused" })
     }
 
@@ -77,18 +103,34 @@ export default class Player {
         if (track) {
             this.stop({ noReporting: true })
             this.track.metadata = track
+        }
+        const token = ++this.playToken
+        const isStale = () => token !== this.playToken
 
-            await this.reportPlaybackState({ state: "starting" })
+        if (track) {
+            this.reportPlaybackState({ state: "starting" })
+                .catch(() => console.warn("Starting state could not be set."))
+
             const transcodeDecision = await Transcode.getDecision(this, track.id)
+            if (isStale()) return
             const transcodeParams = transcodeDecision.transcodeParams
 
-            const srcAud = `/api/song/${track.id}/transcode-stream?transcodeParams=${transcodeParams}`
+            const srcAud = `/api/song/${track.id}/transcode-stream?transcodeParams=${encodeURIComponent(transcodeParams) }`
             this.track.audio.src = srcAud
-            await this.updateMediaSession()
+            this.updateMediaSession()
         }
-        this.track.audio.play()
-        navigator.mediaSession.playbackState = "playing"
-        await this.reportPlaybackState({ state: "playing" })
+
+        try {
+            await this.track.audio.play()
+        } catch (err) {
+            // A pause() or a new src during loading rejects play() with AbortError; that's expected.
+            if (isStale()) return
+            throw err
+        }
+        if (isStale()) return
+
         await this.startPlaybackInveral()
+        this.setPlaybackState("playing")
+        await this.reportPlaybackState({ state: "playing" })
     }
 }

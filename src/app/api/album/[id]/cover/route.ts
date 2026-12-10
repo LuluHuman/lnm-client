@@ -1,37 +1,30 @@
-import { checkSession } from "@/lib/sessionHandler";
+import { withSession } from "@/lib/sessionHandler";
 import { streamSubsonicRequest } from "@/lib/subsonic";
-import axios from "axios";
 import { NextRequest } from "next/server";
 
 export async function GET(req: NextRequest, { params: paramsReq }: { params: Promise<{ id: string }> }) {
     const params = await paramsReq
     if (!params || !params.id) return new Response("id is required.", { status: 400 });
 
-    const size = req.nextUrl.searchParams.get("size") ?? undefined;
+    const size = req.nextUrl.searchParams.get("size");
+    if (size !== null && !/^\d{1,4}$/.test(size)) return new Response("size must be a positive integer.", { status: 400 });
 
-    const checkedSession = await checkSession(req)
-    if (!checkedSession.isLoggedIn || !checkedSession.session) return new Response("Not logged in.", { status: 401 });
-    const session = checkedSession.session
-
-    try {
-        return streamSubsonicRequest({
+    return withSession(req, async (session) => {
+        const streamedResponse = await streamSubsonicRequest({
             session,
             params: {
                 "id": params.id,
-                size
+                ...(size ? { size } : {})
             },
             req,
             func: "getCoverArt"
         })
-    } catch (error) {
-        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
-        return new Response(
-            status === 401
-                ? "Invalid username or password."
-                : "Login service unavailable.",
-            { status: 500 }
-        );
-    }
 
-    return
+        const isImage = streamedResponse.headers.get("content-type")?.startsWith("image/")
+        if (streamedResponse.ok && isImage) {
+            // Private: the response is behind the session cookie, so shared caches/CDNs must not store it.
+            streamedResponse.headers.set("cache-control", "private, max-age=86400, stale-while-revalidate=604800")
+        }
+        return streamedResponse
+    })
 }

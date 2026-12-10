@@ -1,4 +1,4 @@
-import { checkSession, respondWithUpdatedSession } from "@/lib/sessionHandler";
+import { withSession } from "@/lib/sessionHandler";
 import axios from "axios";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -7,12 +7,9 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
     const params = await paramsReq
     if (!params || !params.id) return new Response("id is required.", { status: 400 });
 
-    const checkedSession = await checkSession(req)
-    if (!checkedSession.isLoggedIn || !checkedSession.session) return new Response("Not logged in.", { status: 401 });
-    const session = checkedSession.session
 
-    const token = session.token
-    try {
+    const sessionResponse = withSession(req, async (session) => {
+        const token = session.token
         const req = await axios.get(
             `${ND_HOST}/api/song/${params.id}`,
             {
@@ -23,18 +20,8 @@ export async function GET(req: NextRequest, { params: paramsReq }: { params: Pro
             }
         )
 
-        if (checkedSession.newToken)
-            return respondWithUpdatedSession(NextResponse.json(req.data), session)
-        else
-            return NextResponse.json(req.data)
-    } catch (error) {
-        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
-        return new Response(
-            status === 401
-                ? "Invalid username or password."
-                : "Login service unavailable.",
-            { status: 500 }
-        );
-    }
+        return NextResponse.json(req.data)
+    })
 
+    return sessionResponse
 }

@@ -5,12 +5,11 @@ import { SongMetadata } from "@/lib/types";
 import axios from "axios"
 import { useEffect, useState } from "react"
 
-// Goal: Add global playing state with server scrobble updates
-
 export default function Home() {
   const [track1, setTrack1] = useState<SongMetadata>()
   const [track2, setTrack2] = useState<SongMetadata>()
   const [player, setPlayer] = useState<Player>()
+  const [playError, setPlayError] = useState<string>()
 
   useEffect(() => {
     setPlayer(new Player())
@@ -42,10 +41,11 @@ export default function Home() {
   }, [])
 
   return <div className="p-10">
+    {playError && <p role="alert" className="mb-4 text-sm text-red-400">{playError}</p>}
     {player &&
       <>
-        {track1 && <Track track={track1} player={player} />}
-        {track2 && <Track track={track2} player={player} />}
+        {track1 && <Track track={track1} player={player} onError={setPlayError} />}
+        {track2 && <Track track={track2} player={player} onError={setPlayError} />}
       </>
     }
 
@@ -53,7 +53,7 @@ export default function Home() {
 }
 
 
-function Track({ track, player }: { track: SongMetadata, player: Player }) {
+function Track({ track, player, onError }: { track: SongMetadata, player: Player, onError: (message?: string) => void }) {
   const [selected, setSelected] = useState(false)
   return <div
     role="option"
@@ -61,7 +61,10 @@ function Track({ track, player }: { track: SongMetadata, player: Player }) {
     tabIndex={0}
     onFocus={() => setSelected(true)}
     onBlur={() => setSelected(false)}
-    onDoubleClick={() => player.play(track)}
+    onDoubleClick={() => {
+      onError(undefined)
+      player.play(track).catch((err) => onError(`Couldn't play "${track.title}": ${err instanceof Error ? err.message : String(err)}`))
+    }}
     className="group flex outline-none gap-2 rounded-md p-2 transition-colors hover:bg-neutral-800/50 aria-selected:bg-neutral-800 aria-selected:ring-1 aria-selected:ring-neutral-600 select-none"
   >
     <img src={`/api/album/${track.albumId}/cover`} alt="Album Art" width={48} height={48} className="rounded" />
