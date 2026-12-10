@@ -3,8 +3,16 @@
 
 import { ISODate, Participant, Role } from "../apiTypes/type";
 
+export type PositionCursor = {
+    from: number,
+    at: undefined
+} | {
+    from: undefined,
+    at: number
+}
+
 export interface QueueTrack extends Track {
-    "provider"?: "context" | "queue" 
+    "provider"?: "context" | "queue"
 }
 
 export interface TrackArtist {
@@ -91,9 +99,9 @@ export interface Track {
 export interface PlayerMetadata {
     "track": QueueTrack,
 
-    
+
 
     //queue
-    
+
 
 }

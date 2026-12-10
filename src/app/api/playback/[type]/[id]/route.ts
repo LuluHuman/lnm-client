@@ -24,7 +24,9 @@ export async function POST(req: NextRequest, { params: paramsReq }: {
                 "mediaType": params.type,
 
                 "positionMs": body.positionMs,
-                "state": body.state
+                "state": body.state,
+
+                "ignoreScrobble": true
             },
             req,
             func: "reportPlayback"

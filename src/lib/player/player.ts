@@ -1,15 +1,14 @@
 import axios from "axios";
 import { BrowserProfile, detectBrowserProfile } from "../transcode/browserProfile";
 import Transcode from "../transcode/transcode";
-import { PlayerMetadata, QueueTrack } from "./player.types";
+import { PositionCursor, QueueTrack } from "./player.types";
+import ScrobbleTracker from "./scrobbleTracker";
 
 export interface SquishedPlayer {
     track?: QueueTrack
     playback: {
         "playback_id": string,
-        "position_cursor": // a static cursor on where the position is at without changeing every ms
-        { "from": number } | // An epoch timestamp (in ms, when playing)
-        { "at": number }, // Where is the position (in ms, when paused)
+        "position_cursor": PositionCursor
         "playing": boolean,
     }
     queue?: {
@@ -37,9 +36,7 @@ export default class Player {
     }
     playback: {
         "playback_id": string,
-        "position_cursor": // a static cursor on where the position is at without changeing every ms
-        { "from": number } | // An epoch timestamp (in ms, when playing)
-        { "at": number }, // Where is the position (in ms, when paused)
+        "position_cursor": PositionCursor
         "playing": boolean,
     }
     queue?: {
@@ -59,6 +56,8 @@ export default class Player {
         },
     }
 
+
+    #scrobbler = new ScrobbleTracker()
     #browserProfile: BrowserProfile
     #playbackInveral: NodeJS.Timeout | null
     #acionsInit: boolean
@@ -72,16 +71,15 @@ export default class Player {
         }
         this.playback = {
             playback_id: "",
-            position_cursor: { "at": 0 },
+            position_cursor: { at: 0, from: undefined },
             playing: false,
         }
-        if (navigator.mediaSession) {
+        if (!navigator.mediaSession) this.#acionsInit = false
+        else {
             navigator.mediaSession.setActionHandler("play", () => this.play())
             navigator.mediaSession.setActionHandler("pause", () => this.pause())
             navigator.mediaSession.setActionHandler("stop", () => this.stop())
             this.#acionsInit = true
-        } else {
-            this.#acionsInit = false
         }
         this.track.audio.onended = () => this.stop()
         this.#playbackInveral = null
@@ -138,6 +136,21 @@ export default class Player {
         this.#subscrbedEventFunctions.set(this.#subscribeId, fn)
         return this.#subscribeId
     }
+    unsubscribe(id: number) {
+        this.#subscrbedEventFunctions.delete(id)
+    }
+
+    /** Tear down everything this instance started (timers, audio, subscribers). */
+    destroy() {
+        this.#stopPlaybackInveralIfExists()
+        this.#playToken++
+        this.#scrobbler.pause()
+        this.track.audio.onended = null
+        this.track.audio.pause()
+        this.track.audio.removeAttribute("src")
+        this.track.audio.load()
+        this.#subscrbedEventFunctions.clear()
+    }
     #pushToSubscribers() {
         this.#subscrbedEventFunctions.values().every((fn) => fn({
             track: this.track.metadata,
@@ -150,19 +163,34 @@ export default class Player {
     // # Playback
     #playToken = 0
 
+    seekTo(ms: number) {
+        this.track.audio.currentTime = ms / 1000
+        // playing → ticking cursor anchored at a new start time; paused → frozen position
+        this.playback.position_cursor = this.playback.playing
+            ? { from: Date.now() - ms, at: undefined }
+            : { at: ms, from: undefined }
+        this.#pushToSubscribers()
+    }
+
     async stop(options?: { noReporting?: boolean }) {
         this.#playToken++
         this.track.audio.pause()
+        this.#scrobbler.pause()
         this.#stopPlaybackInveralIfExists()
         this.#setPlaybackState("none")
+        this.playback.position_cursor = { at: 0, from: undefined }
         if (!options?.noReporting) this.#reportPlaybackState({ state: "stopped" })
         this.#pushToSubscribers()
         this.track.audio.currentTime = 0
     }
 
     pause() {
+        const originalAt = this.playback.position_cursor.from ? Date.now() - this.playback.position_cursor.from : this.playback.position_cursor.at
+        this.playback.position_cursor = { from: undefined, at: originalAt || 0 }
+
         this.#playToken++
         this.track.audio.pause()
+        this.#scrobbler.pause()
         this.#stopPlaybackInveralIfExists()
         this.#setPlaybackState("paused")
         this.#reportPlaybackState({ state: "paused" })
@@ -173,6 +201,7 @@ export default class Player {
         if (track) {
             this.stop({ noReporting: true })
             this.track.metadata = track
+            this.#scrobbler.reset(track)
         }
         const token = ++this.#playToken
         const isStale = () => token !== this.#playToken
@@ -188,20 +217,23 @@ export default class Player {
             const srcAud = `/api/song/${track.id}/transcode-stream?transcodeParams=${encodeURIComponent(transcodeParams)}`
             this.track.audio.src = srcAud
             this.#updateMediaSession()
+            this.playback.position_cursor = { at: 0, from: undefined }
         }
 
-        try {
-            await this.track.audio.play()
-        } catch (err) {
-            // A pause() or a new src during loading rejects play() with AbortError; that's expected.
+        try { await this.track.audio.play() }
+        catch (err) {
             if (isStale()) return
             throw err
         }
         if (isStale()) return
 
+        const now = Date.now()
+        const originalFrom = this.playback.position_cursor.at ? now - this.playback.position_cursor.at : this.playback.position_cursor.from
+        this.playback.position_cursor = { from: originalFrom || now, at: undefined }
+        this.#scrobbler.start()
         this.#pushToSubscribers()
-        await this.#startPlaybackInveral()
+        this.#startPlaybackInveral()
         this.#setPlaybackState("playing")
-        await this.#reportPlaybackState({ state: "playing" })
+        this.#reportPlaybackState({ state: "playing" })
     }
 }
