@@ -4,7 +4,7 @@
 	--ttml-inactive: rgba(255, 255, 255, 0.3);
 	--ttml-sub: rgba(255, 255, 255, 0.3);
 	--ttml-sub-active: rgba(255, 255, 255, 0.65);
-	--ttml-font-size: clamp(1rem, 2vw, 2rem);
+	--ttml-font-size: 1.5bunrem; /* --ttml-font-size: clamp(1rem, 2vw, 2rem); */
 	--ttml-inactive-blur: 1.5px;
 	--ttml-soft-edge: 20%; /* width of the highlight's feathered edge */
 	--ttml-lift: -0.045em; /* how far a word rises as it is sung */
