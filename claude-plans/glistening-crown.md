@@ -1,118 +1,132 @@
-# Making the player global across pages
+# **Queue class roadmap**
 
-## Context
+## **Overview**
 
-Right now both `src/app/(app)/page.tsx` and `src/app/(app)/album/[id]/page.tsx` do
-`setPlayer(new Player())` in a `useEffect`. Every page gets its own `Player` with its own
-`Audio` element. When you navigate, the old page unmounts but its `Audio` keeps playing
-(nothing references it anymore, so you can't pause it), and the new page's player has no idea
-what's playing. The two players also fight over the `navigator.mediaSession` handlers.
+The `Queue` class in `src/lib/player/queue.ts` uses one flat list. `tracks` holds history, the current track and everything upcoming, and `pointer` holds the uid of the current track. Rearranging is a plain array move, so a queued song can go after any album track. The only hard part is shuffle, which phase 6 handles by keeping each queued track attached to whatever plays before it.
 
-Goal: one `Player` for the whole app, kept alive across client-side navigation, with React
-able to re-render when its state changes.
+Phases 1–7 are pure logic with no audio or network code, so they can be finished and tested before `Player` is involved. That makes them the natural first PR.
 
-## Recommended approach
+## **Phase 3: Editing**
 
-### 1. Create the player once, in the `(app)` layout
+Every position counts from the current track: `0` is the first upcoming slot.
 
-App Router layouts **don't unmount** when you move between pages under them, so
-`src/app/(app)/layout.tsx` is the right owner. Make a client provider:
+* `add(tracks, position: "next" | "end-queue" | "end" | number)` accepts one track or an array.  
+  * `"next"` plays straight after the current track.  
+  * `"end-queue"` goes after the last contiguous `provider: "queue"` item following the current track. This is the default for "Add to queue", so queued tracks play in the order they were added, ahead of the context.  
+  * `"end"` goes at the end of the list.  
+* `remove(uid)` refuses to remove the current track and returns a boolean.  
+* `move(uid, toUpcomingIndex)` reorders upcoming entries only. Because everything sits in one array, this one method covers "put a queued song after album track 7".  
+* `clear("queue" | "upcoming")` removes either only the queued items or everything after the current track.
 
-```tsx
-// src/components/player/PlayerProvider.tsx
-"use client";
-const PlayerContext = createContext<Player | null>(null);
+**Tests:** two calls with `"end-queue"` keep their order, `"next"` jumps ahead of them, moving to after a context track works, and removing or moving the current track is rejected.
 
-export function PlayerProvider({ children }: { children: React.ReactNode }) {
-	const [player] = useState(() => (typeof window === "undefined" ? null : new Player()));
-	return <PlayerContext value={player}>{children}</PlayerContext>;
-}
-export function usePlayer() {
-	const p = use(PlayerContext);
-	if (!p) throw new Error("usePlayer must be used inside PlayerProvider");
-	return p;
-}
-```
+## **Phase 4: Repeat**
 
-Wrap `children` in `(app)/layout.tsx` with it. The layout can stay a server component;
-only the provider needs `"use client"`.
+* **Repeat track:** `next({ auto: true })` returns the same track and leaves the pointer where it is. `next({ auto: false })` still moves on, so the Next button keeps working.  
+* **Repeat context:** at the end of the list, wrap to the first context entry. Before wrapping, drop the queued entries that have already played, so a queued song isn't repeated along with the album.  
+* `setRepeat("off" | "context" | "track")` is one method, so `repeating_context` and `repeating_track` can never both be true.
 
-The `typeof window` guard matters: the constructor uses `navigator` and `new Audio()`,
-which don't exist during SSR. (A lazy module-level singleton, `getPlayer()`, also works
-and is simpler, but context is easier to test and makes the dependency explicit.)
+**Tests:** for each repeat mode, check the end of the list with both `auto` values, and that wrapping removes played queue entries.
 
-### 2. Make Player observable so the UI re-renders
+## **Phase 5: Played-queue cleanup**
 
-`Player` is a mutable class, so React (and especially the React Compiler, which this project
-enables) won't notice when `track.metadata` changes or play/pause happens. Add a small
-subscribe/snapshot API and read it with `useSyncExternalStore`:
+A queued track that has played stays in `previous`, so Prev can go back to it. It is removed only on wrap (phase 4\) or on `load`. This needs no extra code; it is written down as its own phase because shuffle relies on it.
 
-```ts
-// in Player
-private listeners = new Set<() => void>()
-private snapshot: PlayerSnapshot = { status: "idle", track: undefined }
-subscribe = (fn: () => void) => { this.listeners.add(fn); return () => this.listeners.delete(fn) }
-getSnapshot = () => this.snapshot
-private emit(patch: Partial<PlayerSnapshot>) {
-  this.snapshot = { ...this.snapshot, ...patch }   // new object each time
-  this.listeners.forEach(fn => fn())
-}
-```
+## **Phase 6: Shuffle**
 
-Call `emit(...)` in `play`, `pause`, `stop`, and `onended`. Then:
+* Store `#originalOrder: string[]`, the context uids in their real order, recorded in `load`.  
+* `setShuffle(true)` shuffles the upcoming context entries with Fisher–Yates. Each queued entry stays attached to the entry directly before it, as it was when shuffle was switched on. History and the current track don't move.  
+* `setShuffle(false)` puts upcoming context entries back in `#originalOrder`, starting after the current track's original position. Queued entries stay attached the same way. Context tracks already played during shuffle stay in history and are not played a second time.  
+* Starting an album with shuffle on is `load` followed by shuffling everything after the start track.
 
-```ts
-export function usePlayerState() {
-	const p = usePlayer();
-	return useSyncExternalStore(p.subscribe, p.getSnapshot, () => SERVER_SNAPSHOT);
-}
-```
+**Tests:** inject the random source (`constructor(..., rng = Math.random)`) so shuffle is deterministic in tests. Check that queued entries stay attached through shuffle on and off, and that unshuffle continues from the right place.
 
-Don't emit on `timeupdate` into the same snapshot, or every subscriber re-renders ~4×/sec.
-Give progress its own hook (or read `audio.currentTime` in a `requestAnimationFrame` loop
-inside the progress bar).
+## **Phase 7: Snapshot for subscribers**
 
-If you'd rather not hand-roll this, **Zustand** does the same thing in a few lines and can
-hold the `Player` instance alongside the state.
+`snapshot(limit = 50)` returns `{ prev_tracks, next_tracks, queue_revision, context, options }` as a new `QueueSnapshot` type. `SquishedPlayer.queue` currently holds the live `Queue` instance; change it to `QueueSnapshot`. The snapshot returns copied arrays so React gets new references.
 
-### 3. Put a persistent player bar in the layout
+## **Phase 8: Wire into Player**
 
-Render a `<PlayerBar />` in `(app)/layout.tsx` next to `children`. It uses
-`usePlayerState()` for title/artist/cover and `usePlayer()` for the play/pause buttons. It stays
-mounted while pages change underneath it.
+* `player.queue = new Queue()`. Add `playContext(...)`, `next()`, `prev()`, and `add` / `remove` / `move` that forward to the queue and then push to subscribers.  
+* `onended` calls `this.#loadAndPlay(queue.next({ auto: true }))`, or `stop()` if that returns `null`.  
+* Register the media-session handlers for `nexttrack` and `previoustrack`.  
+* ~~Change `.every` to `.forEach` in `#pushToSubscribers`.~~ Done: it already uses `.forEach`.
 
-### 4. Pages just consume it
+## **Phase 9: UI**
 
-Remove `useState<Player>` / `new Player()` from both pages and replace them with
-`const player = usePlayer()`. Then you can also drop the `player &&` render guards.
+Next and Prev buttons, a queue list in the sidebar with drag-to-reorder, and an "Add to queue" context-menu item.
 
-## Things that will catch you out
+## **Phase 10 (optional): Persistence**
 
-- **Use `<Link>` / `router.push`, not `<a href>`.** A plain anchor does a full reload, which
-  wipes all JS state and stops the audio. No global-state pattern survives that.
-- A hard refresh still resets everything. If you want "resume where I left off", store
-  `{ trackId, position }` in `localStorage` and restore it on startup. Don't autoplay, because browsers
-  block it.
-- Errors: `playError` is per-page now. Either move it into the snapshot (`error?: string`)
-  so the PlayerBar shows it, or keep the per-call `.catch`.
-- `Track` is duplicated in both pages. Move it to `src/components/Track.tsx` and have it call
-  `usePlayer()` itself instead of taking a `player` prop. That also lets it highlight
-  the currently playing song via `usePlayerState().track?.id === track.id`.
-- The album page's `.map` is missing a `key={song.id}`.
-- If you later add a queue (next/prev), it belongs in the Player/store, not in a page.
+Save the queue to Navidrome with Subsonic's `savePlayQueue`, debounced, and restore it with `getPlayQueue` on load. The existing `streamSubsonicRequest` helper covers both calls.
 
-## Files touched
 
-- `src/lib/player/player.ts`: add subscribe/getSnapshot/emit
-- `src/components/player/PlayerProvider.tsx` (new): context, `usePlayer`, `usePlayerState`
-- `src/components/player/PlayerBar.tsx` (new)
-- `src/components/Track.tsx` (new, deduped)
-- `src/app/(app)/layout.tsx`: wrap with provider and render PlayerBar
-- `src/app/(app)/page.tsx` and `src/app/(app)/album/[id]/page.tsx`: use `usePlayer()`
+---
 
-## Verification
+# **Implementation plan**
 
-`bun dev`, start a song on `/`, navigate to `/album/<id>` via a `<Link>`. Audio should keep
-playing, the PlayerBar should still show the track, and pausing from the album page or from the OS
-media keys should pause the same audio. Start a song from the album page and the first one should stop
-(only one audio stream should show in the browser's media hub).
+## **Status**
+
+Phases 1–6 are done in `src/lib/player/queue.ts`: `load`, `next`, `prev`, `jump`, `add` (one track or an array), `remove`, `move`, `clear`, `setRepeat` and `setShuffle`, with tests in `queue.test.ts`. The constructor takes `(init?, rng = Math.random)`. With shuffle on, `load` puts the start track first with empty history and shuffles every other context track after it, so tracks before `startIndex` still get played. Next up: phase 7 (snapshot).
+
+## **Phase 3: Editing**
+
+* `add(tracks: Track | Track[], { position })`: turn the input into an array, work out `target` once with the existing `switch`, insert every track in one splice, and call `#bump()` once. Return the wrapped entries.
+* `remove(uid)`: return `false` if the uid is the current track or isn't found. Otherwise filter it out and bump.
+* `move(uid, toUpcomingIndex)`: reject the current track and anything in history. Splice the entry out, clamp the index to the upcoming range, and splice it back in.
+* `clear("queue" | "upcoming")`: filter only `slice(index + 1)`.
+* Every mutation goes through one private `#setTracks(next)` that assigns the array and bumps, so revision handling stays in one place.
+
+## **Phase 4: Repeat**
+
+* All writes to the two repeat booleans go through `setRepeat(mode)`. `QueueOptions` keeps its current shape for now.
+* `next({ auto })`: when `repeating_track && auto`, return `current` unchanged and bump the revision so Player restarts it.
+* At the end of the list with `repeating_context`, rebuild `#tracks` from context entries only, ordered by `#originalOrder` (or freshly shuffled when shuffle is on), and point at the first one. This drops played queue entries automatically. It also avoids relying on history order, which shuffle scrambles.
+
+## **Phase 6: Shuffle**
+
+* `#originalOrder` stores context **uids**, set in `load`, so it survives `remove` and `move`. Filter it to uids still in the list whenever it is used.
+* A helper, `#blocks(upcoming)`, splits upcoming into:
+  * a leading run of queue entries, attached to the current track and never moved;
+  * blocks of `[contextEntry, ...queueEntriesAfterIt]`.
+* `setShuffle(true)`: Fisher–Yates over the blocks using the injected `rng`, then flatten.
+* `setShuffle(false)`: sort the blocks by original index, then rotate them so the blocks after the current track's original index come first, followed by the earlier ones that haven't played yet.
+* If `shuffling` is already on, `load` shuffles everything after the start track.
+* The constructor becomes `constructor(init?, rng = Math.random)`.
+
+## **Phase 7: Snapshot**
+
+* Add a `QueueSnapshot` type to `player.types.ts`: `{ prev_tracks, next_tracks, current, queue_revision, context, options }`.
+* `snapshot(limit = 50)` copies the slices and `{ ...options }`. Player sends this instead of the `Queue` instance, so React Compiler memoisation sees new references.
+
+## **Phase 8: Player wiring** (`src/lib/player/player.ts`)
+
+* Split the current `play(track?)` into a private `#loadAndPlay(track)` for the transcode and `src` path, and a public `play()` that resumes. Keep `play(track)` as a thin wrapper until the call sites are migrated.
+* `playContext(context, tracks, startIndex)` calls `queue.load(...)`, then `#loadAndPlay(queue.current)`.
+* `next()` calls `queue.next({ auto: false })`, then loads the result, or calls `stop()` on `null`.
+* `prev()` seeks to 0 if `audio.currentTime > 3`. Otherwise it calls `queue.prev()`, and seeks to 0 if that returns `null`.
+* `onended` calls `queue.next({ auto: true })` and loads the result, or calls `stop()` on `null`. Don't report "stopped" between tracks.
+* `add`, `remove`, `move`, `clear`, `jump`, `setShuffle` and `setRepeat` each call the queue method, then `#pushToSubscribers()`. `playback_speed` sets `audio.playbackRate`.
+* Move media-session setup into one `#registerActions()` (it is duplicated in the constructor and `#updateMediaSession`), and add `nexttrack` and `previoustrack`.
+* Call sites: double-click on the album, artist and home pages switches to `player.playContext({ id, type, name }, tracks, i)`.
+
+## **Phase 9: UI**
+
+* Add Prev, Next, shuffle and repeat buttons to the `PlayerProvider` sidebar, with their icons in `src/components/icons.tsx`.
+* Add `src/components/player/QueueList.tsx`, which renders `next_tracks` keyed by `uid`:
+  * clicking an entry calls `player.jump(uid)`;
+  * drag-to-reorder uses native HTML5 drag events, so no new dependency, and calls `player.move(uid, index)`.
+* Add "Play next" and "Add to queue" to a small context menu on the shared track-row component.
+
+## **Phase 10: Persistence**
+
+* Subsonic's `savePlayQueue` stores only song ids, the current track and the position, so provider and context are lost. On restore, load the list as a context of type `"song"` and treat every entry as context.
+* Save with a 5 s debounce on revision changes, and flush on `pagehide`.
+* Add an `/api/playqueue` route that uses `streamSubsonicRequest`.
+* Testing note: this writes to the `public` test account's play queue. That is user data, not server config, so it stays within the "don't modify the server" rule.
+
+## **Verification**
+
+* Run `bun test src/lib/player/queue.test.ts` after each of phases 3–7, using the tests listed in each phase.
+* Run `bunx tsc --noEmit` after phases 7 and 8.
+* Phases 8–9, manual check: `bun dev`, log in as public/public, then play an album from track 3, use Next and Prev, let a track end, add to the queue, reorder, toggle shuffle and repeat, and try the media keys.

@@ -5,6 +5,8 @@ import Player, { SquishedPlayer } from "@/lib/player/player";
 import { PositionCursor } from "@/lib/player/player.types";
 import { createContext, use, useContext, useEffect, useRef, useState } from "react";
 import Marquee from "../Marquee";
+import { PauseButton, PlayButton } from "../icons";
+import Link from "next/link";
 
 // `undefined` = no provider above us; `null` = provider exists but the Player
 // hasn't been created yet (server render / before hydration).
@@ -38,26 +40,33 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                         height={256}
                         alt="Album Cover"
                     />
-                    <div className="px-2 py-4 bg-[#1F1F1F] rounded-xl items-center flex flex-col">
-                        <Marquee title={playerMeta.track?.name}>
-                            <h2 className="font-bold">
-                                {playerMeta.track?.name}
-                            </h2>
-                        </Marquee>
+                    <div className="px-2 py-4 bg-[#1F1F1F] rounded-xl items-center flex flex-col gap-0.5">
+                        <div className="flex flex-col items-center w-full">
+                            <Marquee title={playerMeta.track?.name}>
+                                <h2 className="font-bold">
+                                    {playerMeta.track?.name}
+                                </h2>
+                            </Marquee>
 
-                        <Marquee title={playerMeta.track?.artist.name}>
-                            <h3 className="text-neutral-400">
-                                {playerMeta.track?.artist.name}
-                            </h3>
-                        </Marquee>
+                            <Link href={`/artist/${playerMeta.track?.artist.id}`}>
+                                <Marquee title={playerMeta.track?.artist.name}>
+                                    <h3 className="text-neutral-400">
+                                        {playerMeta.track?.artist.name}
+                                    </h3>
+                                </Marquee>
+                            </Link>
+                        </div>
 
                         <Seekbar
                             cursor={playerMeta.playback.position_cursor}
                             duration={playerMeta.track?.duration ? playerMeta.track?.duration * 1000 : undefined}
                             onSeek={(pos) => player?.seekTo(pos)}
                         />
-                        <button onClick={() => playerMeta.playback?.playing ? player?.pause() : player?.play()}>
-                            {playerMeta.playback?.playing ? "playing" : "paused"}
+                        <button
+                            onClick={() => playerMeta.playback?.playing ? player?.pause() : player?.play()}
+                            className="size-8 p-2 bg-white rounded-full"
+                        >
+                            {playerMeta.playback?.playing ? <PauseButton /> : <PlayButton />}
                         </button>
                     </div>
                 </aside>

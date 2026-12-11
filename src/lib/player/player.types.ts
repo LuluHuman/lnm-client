@@ -3,6 +3,12 @@
 
 import { ISODate, Participant, Role } from "../apiTypes/type";
 
+export interface Context {
+    id: string,
+    type: "playlist" | "album" | "artist" | "song",
+    name: string
+}
+
 export type PositionCursor = {
     from: number,
     at: undefined
@@ -11,8 +17,22 @@ export type PositionCursor = {
     at: number
 }
 
+export interface QueueOptions {
+    shuffling: boolean,
+    repeating_context: boolean,
+    repeating_track: boolean,
+    playback_speed: number,
+}
+
+export interface Context {
+    id: string,
+    type: "playlist" | "album" | "artist" | "song",
+    name: string
+}
+export type TrackProvider = "context" | "queue"
 export interface QueueTrack extends Track {
-    "provider"?: "context" | "queue"
+    "provider": TrackProvider
+    "uid": string
 }
 
 export interface TrackArtist {
@@ -94,14 +114,4 @@ export interface Track {
         "updated_at": ISODate,
         "added_at"?: ISODate
     }
-}
-
-export interface PlayerMetadata {
-    "track": QueueTrack,
-
-
-
-    //queue
-
-
 }

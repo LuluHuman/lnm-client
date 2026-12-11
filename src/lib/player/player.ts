@@ -3,6 +3,7 @@ import { BrowserProfile, detectBrowserProfile } from "../transcode/browserProfil
 import Transcode from "../transcode/transcode";
 import { PositionCursor, QueueTrack } from "./player.types";
 import ScrobbleTracker from "./scrobbleTracker";
+import Queue from "./queue";
 
 export interface SquishedPlayer {
     track?: QueueTrack
@@ -11,22 +12,7 @@ export interface SquishedPlayer {
         "position_cursor": PositionCursor
         "playing": boolean,
     }
-    queue?: {
-        "next_tracks"?: QueueTrack[],
-        "prev_tracks"?: QueueTrack[],
-        "queue_revision": number
-        "context": {
-            "id": string,
-            "type": "playlist" | "album" | "artist" | "song",
-            "name": string
-        },
-        "options": {
-            "shuffling": boolean,
-            "repeating_context": boolean,
-            "repeating_track": boolean,
-            "playback_speed": number
-        },
-    }
+    queue: Queue
 }
 
 export default class Player {
@@ -39,22 +25,7 @@ export default class Player {
         "position_cursor": PositionCursor
         "playing": boolean,
     }
-    queue?: {
-        "next_tracks"?: QueueTrack[],
-        "prev_tracks"?: QueueTrack[],
-        "queue_revision": number
-        "context": {
-            "id": string,
-            "type": "playlist" | "album" | "artist" | "song",
-            "name": string
-        },
-        "options": {
-            "shuffling": boolean,
-            "repeating_context": boolean,
-            "repeating_track": boolean,
-            "playback_speed": number
-        },
-    }
+    queue: Queue = new Queue()
 
 
     #scrobbler = new ScrobbleTracker()
@@ -152,7 +123,7 @@ export default class Player {
         this.#subscrbedEventFunctions.clear()
     }
     #pushToSubscribers() {
-        this.#subscrbedEventFunctions.values().every((fn) => fn({
+        this.#subscrbedEventFunctions.values().forEach((fn) => fn({
             track: this.track.metadata,
             playback: this.playback,
             queue: this.queue
