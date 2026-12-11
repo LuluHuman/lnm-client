@@ -15,7 +15,6 @@
  */
 
 import {
-    parseTtml,
     type LyricAgent,
     type LyricLine,
     type LyricWord,
@@ -381,7 +380,5 @@ export function parseLyricsSource(source: LyricsSource, opts: AnyParseOptions = 
     const Parser = opts.DOMParserImpl ?? DOMParser;
     const doc = new Parser().parseFromString(s, "text/xml");
     if (doc.getElementsByTagName("parsererror").length > 0) throw new Error("Invalid XML lyrics payload");
-    const rootName = (doc.documentElement.localName || doc.documentElement.tagName).toLowerCase();
-    if (rootName === "tt") return parseTtml(s, opts);
     return structuredToParsed(normalizeSubsonicXml(doc), opts);
 }

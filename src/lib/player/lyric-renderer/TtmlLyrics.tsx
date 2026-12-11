@@ -390,7 +390,7 @@ export function TtmlLyrics({
     showTranslation = false,
     showPronunciation = false,
     staticLyrics = false,
-    offsetRatio = 0.35,
+    offsetRatio = 0.15,
     timeOffset = 0,
     interludeThreshold = 4000,
     autoScrollResumeDelay = 3000,

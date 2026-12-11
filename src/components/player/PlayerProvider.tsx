@@ -3,10 +3,15 @@
 
 import Player, { SquishedPlayer } from "@/lib/player/player";
 import { PositionCursor } from "@/lib/player/player.types";
-import { createContext, use, useContext, useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import Marquee from "../Marquee";
 import { NextButton, PauseButton, PlayButton, PrevButton } from "../icons";
 import Link from "next/link";
+import React from "react";
+import TtmlLyrics from "@/lib/player/lyric-renderer/TtmlLyrics";
+import axios from "axios";
+import { ParsedLyrics } from "@/lib/player/lyric-renderer/parseTtml";
+import { parseLyricsSource } from "@/lib/player/lyric-renderer/parseSubsonic";
 
 // `undefined` = no provider above us; `null` = provider exists but the Player
 // hasn't been created yet (server render / before hydration).
@@ -15,6 +20,7 @@ const PlayerContext = createContext<Player | null | undefined>(undefined);
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const [player, setPlayer] = useState<Player | null>(null);
     const [playerMeta, setPlayerMeta] = useState<SquishedPlayer | null>(null);
+    const [trackLyrics, setTrackLyrics] = useState<ParsedLyrics | null>(null);
 
     useEffect(() => {
         const p = new Player()
@@ -26,13 +32,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const id = player.subscribe(setPlayerMeta)
         return () => player.unsubscribe(id)
     }, [player]);
+
+
+    useEffect(() => {
+        if (!playerMeta || !playerMeta.track) return
+        const id = playerMeta.track.id
+        axios
+            .get(`/api/song/${id}/lyrics`)
+            .then((lyricsReq) => {
+                setTrackLyrics(parseLyricsSource(lyricsReq.data))
+            })
+    }, [playerMeta]);
     return <PlayerContext value={player}>
-        <div className="flex h-screen w-screen">
+        <div className="flex flex-1 min-h-0 w-full overflow-hidden">
             <main className="flex-1 w-full h-full overflow-y-scroll">
                 {children}
             </main>
             {playerMeta && playerMeta.track &&
-                <aside className="h-full max-w-72 w-full flex flex-col p-3 bg-[#121212] gap-3">
+                <aside className="h-full max-w-72 w-full flex flex-col p-3 bg-[#121212] gap-3 overflow-scroll">
                     <img
                         className="w-full h-auto aspect-square rounded-xl"
                         src={`/api/album/${playerMeta.track?.album.id}/cover?imageHash=${playerMeta.track?.album.cover?.image_hash}&size=264`}
@@ -75,9 +92,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                             <button onClick={() => player?.next()}><NextButton></NextButton></button>
                         </div>
                     </div>
-
-
-
+                    <div className="py-4 bg-[#1F1F1F] rounded-xl h-66 shrink-0 overflow-hidden">
+                        <h2 className="w-full text-center font-bold ">Lyrics</h2>
+                        {/* <details open> */}
+                        {trackLyrics &&
+                            <TtmlLyrics
+                                lyrics={trackLyrics}
+                                loading={false}
+                                error={undefined}
+                                getCurrentTime={() => playerMeta.playback.position_cursor.from ? Date.now() - playerMeta.playback.position_cursor.from : playerMeta.playback.position_cursor.at || 0}
+                                playing={playerMeta.playback.playing}
+                                showTranslation={false}
+                                onSeek={(ms) => player?.seekTo(ms)}
+                            />}
+                        {/* </details> */}
+                    </div>
                     <div className="px-2 py-4 bg-[#1F1F1F] rounded-xl">
                         <h2 className="w-full text-center font-bold">Queue</h2>
                         {/* <details open> */}
