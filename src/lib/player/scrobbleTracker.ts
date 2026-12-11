@@ -71,21 +71,32 @@ export default class ScrobbleTracker {
     }
 
     #clearTimer() {
-        if (this.#timer) clearTimeout(this.#timer)
+        if (this.#timer) {
+            console.debug(`[ScrobbleTracker] whatever i said up there -- ignore it`)
+            clearTimeout(this.#timer)
+        }
         this.#timer = null
     }
 
-    async #submit() {
+    async #submit(retries?: number) {
         const track = this.#track
         if (this.#scrobbled || !track) return
         this.#scrobbled = true
         try {
             await axios.post("/api/player/scrobble", { id: track.id, submission: true, time: this.#startedAt })
-            console.debug(`[ScrobbleTracker] aaand of it goes`)
+            console.debug(`[ScrobbleTracker] aaand off it goes`)
         } catch {
             // Only allow a retry if we're still on the same track
             if (this.#track === track) this.#scrobbled = false
             console.error("[ScrobbleTracker] epic failure.")
+            if (retries && retries < 3) {
+                console.warn("[ScrobbleTracker] trying again in 1s.")
+                setTimeout(() => {
+                    if (this.#track === track) this.#submit((retries || 0) + 1)
+                }, 1000);
+            } else {
+                console.error("[ScrobbleTracker] i give up")
+            }
         }
     }
 }

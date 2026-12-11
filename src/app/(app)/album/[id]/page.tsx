@@ -56,7 +56,7 @@ export default function Album({ params: paramsReq }: { params: Promise<{ id: str
   }, [id])
 
   return <IfPageError error={statusError} pageType="album">
-    <div className="p-10">
+    <div>
       {playError && <p role="alert" className="mb-4 text-sm text-red-400">{playError}</p>}
       {
         albumInfo && <>

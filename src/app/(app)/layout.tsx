@@ -1,7 +1,16 @@
 "use client"
 
 import { PlayerProvider } from "@/components/player/PlayerProvider";
+import Link from "next/link";
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  return <PlayerProvider>{children}</PlayerProvider>
+  return <div className="">
+    <header className="w-full py-2">
+      <Link href="/" className="flex items-center gap-1 mx-4">
+        <img src="/navidrome-logo-nav.png" alt="Navidrome Icon" />
+        <span className="text-xl font-bold">Navidrome</span>
+      </Link>
+    </header>
+    <PlayerProvider>{children}</PlayerProvider>
+  </div>
 }

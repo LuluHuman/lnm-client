@@ -5,7 +5,7 @@ import Player, { SquishedPlayer } from "@/lib/player/player";
 import { PositionCursor } from "@/lib/player/player.types";
 import { createContext, use, useContext, useEffect, useRef, useState } from "react";
 import Marquee from "../Marquee";
-import { PauseButton, PlayButton } from "../icons";
+import { NextButton, PauseButton, PlayButton, PrevButton } from "../icons";
 import Link from "next/link";
 
 // `undefined` = no provider above us; `null` = provider exists but the Player
@@ -35,20 +35,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                 <aside className="h-full max-w-72 w-full flex flex-col p-3 bg-[#121212] gap-3">
                     <img
                         className="w-full h-auto aspect-square rounded-xl"
-                        src={`/api/album/${playerMeta.track?.album.id}/cover?imageHash=${playerMeta.track?.album.cover?.image_hash}&size=256`}
-                        width={256}
-                        height={256}
+                        src={`/api/album/${playerMeta.track?.album.id}/cover?imageHash=${playerMeta.track?.album.cover?.image_hash}&size=264`}
+                        width={264}
+                        height={264}
                         alt="Album Cover"
                     />
                     <div className="px-2 py-4 bg-[#1F1F1F] rounded-xl items-center flex flex-col gap-0.5">
                         <div className="flex flex-col items-center w-full">
-                            <Marquee title={playerMeta.track?.name}>
-                                <h2 className="font-bold">
-                                    {playerMeta.track?.name}
-                                </h2>
-                            </Marquee>
+                            <Link href={`/album/${playerMeta.track?.album.id}`} className="max-w-full">
+                                <Marquee title={playerMeta.track?.name}>
+                                    <h2 className="font-bold">
+                                        {playerMeta.track?.name}
+                                    </h2>
+                                </Marquee>
+                            </Link>
 
-                            <Link href={`/artist/${playerMeta.track?.artist.id}`} className="w-full">
+                            <Link href={`/artist/${playerMeta.track?.artist.id}`} className="max-w-full">
                                 <Marquee title={playerMeta.track?.artist.name}>
                                     <h3 className="text-neutral-400">
                                         {playerMeta.track?.artist.name}
@@ -62,12 +64,44 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                             duration={playerMeta.track?.duration ? playerMeta.track?.duration * 1000 : undefined}
                             onSeek={(pos) => player?.seekTo(pos)}
                         />
-                        <button
-                            onClick={() => playerMeta.playback?.playing ? player?.pause() : player?.play()}
-                            className="size-8 p-2 bg-white rounded-full"
-                        >
-                            {playerMeta.playback?.playing ? <PauseButton /> : <PlayButton />}
-                        </button>
+                        <div className="flex gap-3 w-full justify-center">
+                            <button onClick={() => player?.prev()}><PrevButton></PrevButton></button>
+
+                            <button onClick={() => playerMeta.playback?.playing ? player?.pause() : player?.play()}
+                                className="p-2 size-8 bg-white rounded-full">
+                                {playerMeta.playback?.playing ? <PauseButton /> : <PlayButton />}
+                            </button>
+
+                            <button onClick={() => player?.next()}><NextButton></NextButton></button>
+                        </div>
+                    </div>
+
+
+
+                    <div className="px-2 py-4 bg-[#1F1F1F] rounded-xl">
+                        <h2 className="w-full text-center font-bold">Queue</h2>
+                        {/* <details open> */}
+                        <ul className="max-h-66 overflow-scroll">
+                            {
+                                playerMeta.queue.next_tracks.length > 0
+                                    ? playerMeta.queue.next_tracks.map((track) =>
+                                        <li
+                                            id={["track", track.provider, track.uid].join("-")}
+                                            key={track.uid}
+                                            className="group flex outline-none gap-2 rounded-md p-2 transition-colors hover:bg-neutral-800/50 aria-selected:bg-neutral-800 aria-selected:ring-1 aria-selected:ring-neutral-600 select-none"
+                                        >
+                                            <img src={`/api/album/${track.album.id}/cover`} alt="Album Art" width={42} height={32} className="rounded" />
+                                            <div>
+                                                <h5 className="font-bold line-clamp-1 text-sm">{track.name}</h5>
+                                                <h6 className="text-neutral-400 line-clamp-1 group-aria-selected:text-neutral-200 text-sm">{track.artist.name}</h6>
+                                            </div>
+                                        </li>)
+                                    : <li>
+                                        <h5 className="font-bold text-center">Your queue is empty</h5>
+                                    </li>
+                            }
+                        </ul>
+                        {/* </details> */}
                     </div>
                 </aside>
             }
