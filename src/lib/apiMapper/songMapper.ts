@@ -11,6 +11,7 @@ export function mapSongToTrack(song: NavidromeSong): Track {
 
         track_number: song.trackNumber,
         disc_number: song.discNumber,
+        disc_subtitle: song.discSubtitle,
         year: song.year,
         date: song.date,
         original_year: song.originalYear,

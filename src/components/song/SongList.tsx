@@ -1,5 +1,5 @@
 import { Track } from "@/lib/player/player.types"
-import { Dispatch, SetStateAction, SyntheticEvent, useState } from "react"
+import { Dispatch, Fragment, SetStateAction, SyntheticEvent, useState } from "react"
 import SongItem from "./SongItem"
 import SongContextMenu from "./SongContextMenu";
 
@@ -13,16 +13,25 @@ function getTrackFromEvent(event: SyntheticEvent<HTMLElement>, tracks: Track[]) 
     return { index, track: tracks[index], item };
 }
 
-export default function SongList({ tracks, onPlay, setContextMenu }: {
+export default function SongList({
+    tracks, onPlay, setContextMenu, playingIndex,
+    hideCover, customIndex, decorate
+}: {
     tracks: Track[],
     onPlay: (trackInTheList: { track: Track, index: number }) => void
+    /** Index in `tracks` of the track that is playing, if it is in this list. */
+    playingIndex?: number
     setContextMenu: Dispatch<SetStateAction<React.JSX.Element | undefined>>
+    customIndex?: (track: Track) => number
+
+    hideCover?: boolean
+    /** Render something before a track. It should be an `<li>` without `data-index`, so the list ignores it. */
+    decorate?: (track: Track, index: number, tracks: Track[]) => React.ReactNode
 }) {
     const [selectedTrack, setSelectedTrack] = useState<number | null>(null)
     const play = (e: SyntheticEvent<HTMLElement>) => {
         const track = getTrackFromEvent(e, tracks)
         if (track) onPlay(track)
-        console.log(track);
     }
     return <ul
         onFocus={(e) => {
@@ -33,8 +42,8 @@ export default function SongList({ tracks, onPlay, setContextMenu }: {
 
         onDoubleClick={play}
         onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault() // stop Space from scrolling the page
+            if (e.key === "Enter") {
+                e.preventDefault() // Maybe dont use space, its pause-play |  stop Space from scrolling the page
                 play(e)
             }
         }}
@@ -64,6 +73,16 @@ export default function SongList({ tracks, onPlay, setContextMenu }: {
             />)
         }}
     >
-        {tracks.map((track, i) => <SongItem key={`${i}-${track.id}`} track={track} index={i} selected={selectedTrack === i} />)}
+        {tracks.map((track, i) => <Fragment key={`${i}-${track.id}`}>
+            {decorate?.(track, i, tracks)}
+            <SongItem
+                track={track}
+                index={i}
+                displayIndex={customIndex ? customIndex(track) : undefined}
+                selected={selectedTrack === i}
+                playing={playingIndex === i}
+                hideCover={hideCover}
+            />
+        </Fragment>)}
     </ul >
 }

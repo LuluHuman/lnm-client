@@ -38,7 +38,5 @@ export async function POST(request: NextRequest) {
         );
     }
 
-    console.log(request);
-
     return respondWithUpdatedSession(request, redirectTo(from ?? "/"), session);
 }

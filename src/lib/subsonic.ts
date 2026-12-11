@@ -42,7 +42,6 @@ export async function streamSubsonicRequest({ session, params, req, func, body }
         clearTimeout(headerTimeout)
 
         if (!res.ok || !res.body) {
-            console.log(await res.text(), res.status);
 
             req.signal.removeEventListener("abort", onClientAbort)
             return new NextResponse(

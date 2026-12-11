@@ -24,7 +24,6 @@ export function toSessionToken(session: SessionPayload) {
 }
 
 export function respondWithUpdatedSession(req: NextRequest, res: NextResponse, session: SessionPayload): NextResponse {
-    console.log(req.nextUrl.protocol, "asdfasdfasf");
     // if (req.nextUrl.protocol == "http:")
     //     return new NextResponse(
     //         `You are using http (insecure. You know, the one without an 's' at the end),<br/>` +

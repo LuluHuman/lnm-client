@@ -1,14 +1,18 @@
 "use client"
 
+import ArtistsMenu from "@/components/artist/ArtistsMenu";
 import { usePlayer } from "@/components/player/PlayerProvider";
+import { trackArtists } from "@/lib/artists";
 import { Track } from "@/lib/player/player.types";
 import { useRouter } from "next/navigation";
 import { KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Chevron, MENU_CLASS, MENU_ITEM_CLASS, SHEET_CLASS, clampToViewport, isSheetViewport, menuItems, navigateMenu } from "../menu";
+import SongItem from "./SongItem";
 
-type MenuEntry = { label: string, action?: () => void } | "divider"
+type MenuEntry = { label: string, action?: () => void, opensArtists?: boolean } | "divider"
 
-const VIEWPORT_MARGIN = 8
+type Position = { left: number, top: number } | "sheet"
 
 export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }: {
     track: Track,
@@ -20,7 +24,10 @@ export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }:
     const player = usePlayer()
     const router = useRouter()
     const menuRef = useRef<HTMLDivElement>(null)
-    const [position, setPosition] = useState<{ left: number, top: number } | null>(null)
+    const [position, setPosition] = useState<Position | null>(null)
+    // The open artists submenu; `focus`: move focus into it (keyboard/click), not on hover.
+    const [artistsMenu, setArtistsMenu] = useState<{ anchor: HTMLElement, focus: boolean } | null>(null)
+    const isSheet = position === "sheet"
 
     // Keep the latest onClose without re-running the listener effect.
     const onCloseRef = useRef(onClose)
@@ -31,12 +38,15 @@ export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }:
         onCloseRef.current()
     }
 
+    const artists = trackArtists(track)
     const entries: MenuEntry[] = [
         { label: "Add to playlist" },
         { label: "Add to Liked Songs" },
         { label: "Add to Queue", action: player ? () => player.add(track) : undefined },
         "divider",
-        { label: "Go to artist", action: () => router.push(`/artist/${track.artist.id}`) },
+        artists.length > 1
+            ? { label: "Go to artists", opensArtists: true }
+            : { label: "Go to artist", action: () => router.push(`/artist/${artists[0]?.id ?? track.artist.id}`) },
         { label: "Go to album", action: () => router.push(`/album/${track.album.id}`) },
         { label: "View credits" },
         "divider",
@@ -47,20 +57,19 @@ export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }:
     useLayoutEffect(() => {
         const menu = menuRef.current
         if (!menu) return
+        if (isSheetViewport()) {
+            setPosition("sheet")
+            return
+        }
         const { width, height } = menu.getBoundingClientRect()
-        const vw = window.innerWidth
-        const vh = window.innerHeight
-
-        let left = x + width > vw - VIEWPORT_MARGIN ? x - width : x
-        let top = y + height > vh - VIEWPORT_MARGIN ? y - height : y
-        left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN))
-        top = Math.max(VIEWPORT_MARGIN, Math.min(top, vh - height - VIEWPORT_MARGIN))
-        setPosition({ left, top })
+        const left = x + width > window.innerWidth - 8 ? x - width : x
+        const top = y + height > window.innerHeight - 8 ? y - height : y
+        setPosition(clampToViewport(left, top, width, height))
     }, [x, y])
 
     // Focus the first enabled item once positioned.
     useEffect(() => {
-        if (position) getItems()[0]?.focus()
+        if (position) menuItems(menuRef.current)[0]?.focus()
     }, [position])
 
     // Dismiss on outside click, scroll, resize and window blur.
@@ -86,22 +95,17 @@ export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }:
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    function getItems() {
-        return Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])
-    }
-
     function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-        const items = getItems()
-        const current = items.indexOf(document.activeElement as HTMLButtonElement)
-        const focusAt = (i: number) => items[(i + items.length) % items.length]?.focus()
+        if (navigateMenu(e, menuItems(menuRef.current))) return
 
-        switch (e.key) {
-            case "ArrowDown": e.preventDefault(); focusAt(current + 1); break
-            case "ArrowUp": e.preventDefault(); focusAt(current < 0 ? -1 : current - 1); break
-            case "Home": e.preventDefault(); focusAt(0); break
-            case "End": e.preventDefault(); focusAt(-1); break
-            case "Escape": e.preventDefault(); e.stopPropagation(); close(); break
-            case "Tab": e.preventDefault(); close(); break
+        const active = document.activeElement as HTMLElement | null
+        if (e.key === "ArrowRight" && active?.dataset.opensArtists !== undefined) {
+            e.preventDefault()
+            setArtistsMenu({ anchor: active, focus: true })
+        } else if (e.key === "Escape" || e.key === "Tab") {
+            e.preventDefault()
+            e.stopPropagation()
+            close()
         }
     }
 
@@ -112,29 +116,65 @@ export default function SongContextMenu({ track, x, y, onClose, returnFocusTo }:
             aria-label={`Actions for ${track.name}`}
             onKeyDown={onKeyDown}
             onContextMenu={(e) => e.preventDefault()}
-            style={{
-                left: position?.left ?? x,
-                top: position?.top ?? y,
-                visibility: position ? "visible" : "hidden",
-            }}
-            className="fixed z-50 min-w-52 rounded-md bg-neutral-900 p-1 shadow-xl ring-1 ring-neutral-700"
+            style={isSheet
+                ? undefined
+                : {
+                    left: position?.left ?? x,
+                    top: position?.top ?? y,
+                    visibility: position ? "visible" : "hidden",
+                }}
+            className={isSheet ? SHEET_CLASS : `${MENU_CLASS} min-w-52`}
         >
-            {entries.map((entry, i) => entry === "divider"
-                ? <div key={`divider-${i}`} role="separator" className="my-1 h-px bg-neutral-700" />
-                : <button
+            <div className="sm:hidden"><SongItem track={track} index={0} hideIndex /></div>
+            {entries.map((entry, i) => {
+                if (entry === "divider")
+                    return <div key={`divider-${i}`} role="separator" className="my-1 h-px bg-neutral-700" />
+                if (entry.opensArtists) {
+                    const open = !!artistsMenu
+                    return <button
+                        key={entry.label}
+                        type="button"
+                        role="menuitem"
+                        aria-haspopup="menu"
+                        aria-expanded={open}
+                        data-opens-artists
+                        onPointerEnter={(e) => {
+                            if (!isSheet && e.pointerType === "mouse" && !open)
+                                setArtistsMenu({ anchor: e.currentTarget, focus: false })
+                        }}
+                        onClick={(e) => setArtistsMenu({ anchor: e.currentTarget, focus: true })}
+                        className={`${MENU_ITEM_CLASS} ${open && !isSheet ? "bg-neutral-800" : ""}`}
+                    >
+                        {entry.label}
+                        <Chevron />
+                    </button>
+                }
+                return <button
                     key={entry.label}
                     type="button"
                     role="menuitem"
                     disabled={!entry.action}
+                    onPointerEnter={() => { if (!isSheet) setArtistsMenu(null) }}
                     onClick={() => {
                         entry.action?.()
                         close()
                     }}
-                    className="block w-full rounded px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-neutral-800 focus:bg-neutral-800 disabled:cursor-default disabled:text-neutral-500 disabled:hover:bg-transparent"
+                    className={MENU_ITEM_CLASS}
                 >
                     {entry.label}
                 </button>
-            )}
+            })}
+            {artistsMenu && <ArtistsMenu
+                // Remount when reopened by keyboard so it takes focus.
+                key={String(artistsMenu.focus)}
+                artists={artists}
+                anchor={artistsMenu.anchor}
+                placement="side"
+                nested
+                autoFocus={artistsMenu.focus}
+                onClose={() => setArtistsMenu(null)}
+                onSelect={() => close()}
+            />}
         </div>,
         document.body
     )

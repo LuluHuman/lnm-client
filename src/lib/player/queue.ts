@@ -116,7 +116,7 @@ export default class Queue {
             throw new RangeError(`startIndex ${startIndex} out of range for ${tracks.length} tracks`)
 
         const pending = this.upcoming.filter(t => t.provider === "queue")
-        const contextTracks = tracks.map(t => this.#wrap(t, "context"))
+        const contextTracks = tracks.map((t, i) => ({ ...this.#wrap(t, "context"), context_index: i }))
         const current = contextTracks[startIndex]
 
         this.#context = { ...context }

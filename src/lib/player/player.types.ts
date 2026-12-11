@@ -48,6 +48,8 @@ export type TrackProvider = "context" | "queue"
 export interface QueueTrack extends Track {
     "provider": TrackProvider
     "uid": string
+    /** Position in the list passed to `Queue.load`; only set on context entries. */
+    "context_index"?: number
 }
 
 export interface TrackArtist {
@@ -65,6 +67,7 @@ export interface Track {
 
     "track_number": number,
     "disc_number": number,
+    "disc_subtitle"?: string,
     "year": number,
     "date"?: string,
     "original_year": number,
