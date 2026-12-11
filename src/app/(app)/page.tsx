@@ -1,19 +1,18 @@
 "use client"
 
 import { usePlayer } from "@/components/player/PlayerProvider";
-import { mapSongToQueueTrack } from "@/lib/apiMapper/songMapper";
+import { mapSongToTrack } from "@/lib/apiMapper/songMapper";
 import { NavidromeSong } from "@/lib/apiTypes/song/type";
 import Player from "@/lib/player/player";
-import { QueueTrack } from "@/lib/player/player.types";
-import { SongMetadata } from "@/lib/types";
+import { Track as TrackData } from "@/lib/player/player.types";
 import axios from "axios"
 import { useEffect, useState } from "react"
 
 export default function Home() {
   const player = usePlayer()
 
-  const [track1, setTrack1] = useState<QueueTrack>()
-  const [track2, setTrack2] = useState<QueueTrack>()
+  const [track1, setTrack1] = useState<TrackData>()
+  const [track2, setTrack2] = useState<TrackData>()
   const [playError, setPlayError] = useState<string>()
 
   useEffect(() => {
@@ -21,7 +20,7 @@ export default function Home() {
     axios
       .get(`/api/song/${testTrackId1}`)
       .then((res) => {
-        setTrack1(mapSongToQueueTrack(res.data as NavidromeSong))
+        setTrack1(mapSongToTrack(res.data as NavidromeSong))
       })
 
 
@@ -29,7 +28,7 @@ export default function Home() {
     axios
       .get(`/api/song/${testTrackId2}`)
       .then((res) => {
-        setTrack2(mapSongToQueueTrack(res.data as NavidromeSong))
+        setTrack2(mapSongToTrack(res.data as NavidromeSong))
       })
   }, [])
 
@@ -46,7 +45,7 @@ export default function Home() {
 }
 
 
-function Track({ track, player, onError }: { track: QueueTrack, player: Player, onError: (message?: string) => void }) {
+function Track({ track, player, onError }: { track: TrackData, player: Player, onError: (message?: string) => void }) {
   const [selected, setSelected] = useState(false)
   return <div
     role="option"
@@ -56,7 +55,7 @@ function Track({ track, player, onError }: { track: QueueTrack, player: Player, 
     onBlur={() => setSelected(false)}
     onDoubleClick={() => {
       onError(undefined)
-      player.play(track).catch((err) => onError(`Couldn't play "${track.name}": ${err instanceof Error ? err.message : String(err)}`))
+      player.playContext({ id: track.id, type: "song", name: track.name }, [track]).catch((err) => onError(`Couldn't play "${track.name}": ${err instanceof Error ? err.message : String(err)}`))
     }}
     className="group flex outline-none gap-2 rounded-md p-2 transition-colors hover:bg-neutral-800/50 aria-selected:bg-neutral-800 aria-selected:ring-1 aria-selected:ring-neutral-600 select-none"
   >

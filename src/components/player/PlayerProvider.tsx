@@ -48,7 +48,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                                 </h2>
                             </Marquee>
 
-                            <Link href={`/artist/${playerMeta.track?.artist.id}`}>
+                            <Link href={`/artist/${playerMeta.track?.artist.id}`} className="w-full">
                                 <Marquee title={playerMeta.track?.artist.name}>
                                     <h3 className="text-neutral-400">
                                         {playerMeta.track?.artist.name}

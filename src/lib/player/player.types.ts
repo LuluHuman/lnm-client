@@ -29,6 +29,21 @@ export interface Context {
     type: "playlist" | "album" | "artist" | "song",
     name: string
 }
+/**
+ * A plain copy of the queue for subscribers. Every array and object is new on
+ * each snapshot, so React sees new references when the queue changes.
+ */
+export interface QueueSnapshot {
+    prev_tracks: QueueTrack[],     // closest `limit` history entries, oldest first
+    next_tracks: QueueTrack[],     // first `limit` upcoming entries, in play order
+    current: QueueTrack | null,
+    prev_count: number,            // full history length (prev_tracks may be truncated)
+    next_count: number,            // full upcoming length (next_tracks may be truncated)
+    queue_revision: number,
+    context: Context | null,
+    options: QueueOptions,
+}
+
 export type TrackProvider = "context" | "queue"
 export interface QueueTrack extends Track {
     "provider": TrackProvider

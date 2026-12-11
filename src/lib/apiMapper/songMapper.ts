@@ -1,5 +1,5 @@
 import { NavidromeSong } from "../apiTypes/song/type";
-import { QueueTrack, Track } from "../player/player.types";
+import { Track } from "../player/player.types";
 
 export function mapSongToTrack(song: NavidromeSong): Track {
     return {
@@ -83,13 +83,6 @@ export function mapSongToTrack(song: NavidromeSong): Track {
             added_at: song.addedAt,
         },
     };
-}
-
-export function mapSongToQueueTrack(
-    song: NavidromeSong,
-    provider?: QueueTrack["provider"],
-): QueueTrack {
-    return { ...mapSongToTrack(song), provider };
 }
 
 export function mapSongsToTracks(songs: NavidromeSong[]): Track[] {

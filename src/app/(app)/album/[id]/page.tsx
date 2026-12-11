@@ -2,11 +2,10 @@
 
 import IfPageError from "@/components/pageErrors";
 import { usePlayer } from "@/components/player/PlayerProvider";
-import { mapSongToQueueTrack } from "@/lib/apiMapper/songMapper";
+import { mapSongsToTracks } from "@/lib/apiMapper/songMapper";
 import { NavidromeAlbum } from "@/lib/apiTypes/album/type";
 import { NavidromeSong } from "@/lib/apiTypes/song/type";
-import Player from "@/lib/player/player";
-import { QueueTrack } from "@/lib/player/player.types";
+import { Track as TrackData } from "@/lib/player/player.types";
 import { SongMetadata } from "@/lib/types";
 import axios from "axios"
 import { useEffect, useState } from "react"
@@ -18,7 +17,7 @@ export default function Album({ params: paramsReq }: { params: Promise<{ id: str
   const [statusError, setError] = useState<number>()
 
   const [albumInfo, setAlbumInfo] = useState<NavidromeAlbum>()
-  const [albumSongs, setAlbumSongs] = useState<QueueTrack[]>()
+  const [albumSongs, setAlbumSongs] = useState<TrackData[]>()
 
 
   const [playError, setPlayError] = useState<string>()
@@ -45,7 +44,7 @@ export default function Album({ params: paramsReq }: { params: Promise<{ id: str
       .get(`/api/album/${id}/songs`)
       .then((res) => {
         const albumSongs = res.data as NavidromeSong[]
-        setAlbumSongs(albumSongs.map((songs) => mapSongToQueueTrack(songs, "context")))
+        setAlbumSongs(mapSongsToTracks(albumSongs))
       })
       .catch((err) => {
         if (axios.isAxiosError(err)) {
@@ -75,7 +74,7 @@ export default function Album({ params: paramsReq }: { params: Promise<{ id: str
           return <Track
             key={i + song.id}
             track={song}
-            player={player}
+            onPlay={() => player.playContext({ id: id!, type: "album", name: albumInfo?.name ?? "" }, albumSongs, i)}
             onError={setPlayError}
             hideCover
           />
@@ -88,9 +87,9 @@ export default function Album({ params: paramsReq }: { params: Promise<{ id: str
 }
 
 
-function Track({ track, player, onError, hideCover }: {
-  track: QueueTrack,
-  player: Player,
+function Track({ track, onPlay, onError, hideCover }: {
+  track: TrackData,
+  onPlay: () => Promise<void>,
   hideCover?: boolean,
   onError: (message?: string) => void
 }) {
@@ -103,7 +102,7 @@ function Track({ track, player, onError, hideCover }: {
     onBlur={() => setSelected(false)}
     onDoubleClick={() => {
       onError(undefined)
-      player.play(track).catch((err) => onError(`Couldn't play "${track.name}": ${err instanceof Error ? err.message : String(err)}`))
+      onPlay().catch((err) => onError(`Couldn't play "${track.name}": ${err instanceof Error ? err.message : String(err)}`))
     }}
     className="group flex outline-none gap-2 rounded-md p-2 transition-colors hover:bg-neutral-800/50 aria-selected:bg-neutral-800 aria-selected:ring-1 aria-selected:ring-neutral-600 select-none"
   >
